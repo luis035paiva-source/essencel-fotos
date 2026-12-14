@@ -24,6 +24,10 @@ const el = {
   btnFetchDrive: document.getElementById('btn-fetch-drive'),
   inputDriveMap: document.getElementById('input-drive-map'),
   driveMapStatus: document.getElementById('drive-map-status'),
+  driveEditedVideosUrl: document.getElementById('drive-edited-videos-url'),
+  driveRawVideosUrl: document.getElementById('drive-raw-videos-url'),
+  btnFetchVideos: document.getElementById('btn-fetch-videos'),
+  videosFetchStatus: document.getElementById('videos-fetch-status'),
   btnProcess: document.getElementById('btn-process'),
   statStatus: document.getElementById('stat-status'),
   statProgress: document.getElementById('stat-progress'),
@@ -51,6 +55,7 @@ const state = {
   slugManual: false,
   sourceFiles: [],
   driveMap: new Map(),
+  videosData: null,
   processed: null,
   busy: false,
   toastTimer: null
@@ -125,6 +130,7 @@ function bindEvents() {
   });
 
   el.btnFetchDrive.addEventListener('click', fetchDriveFolderIds);
+  el.btnFetchVideos.addEventListener('click', fetchDriveVideos);
   el.inputDriveMap.addEventListener('change', onDriveMapFile);
 
   el.btnProcess.addEventListener('click', processPhotos);
@@ -262,12 +268,70 @@ function updateProcessButton() {
   el.btnProcess.disabled = state.busy || !hasSlug || state.sourceFiles.length === 0;
 }
 
-async function fetchDriveFolderIds() {
-  const rawInput = el.driveFolderUrl.value.trim();
-  const apiKey = el.driveApiKey.value.trim();
+function extractDriveFolderId(rawInput) {
   const match = rawInput.match(/\/folders\/([a-zA-Z0-9_-]+)/) || rawInput.match(/^([a-zA-Z0-9_-]{15,})$/);
+  return match ? match[1] : '';
+}
 
-  if (!match) {
+async function listDriveFolderFiles(folderId, apiKey) {
+  const files = [];
+  let pageToken = '';
+  do {
+    const q = `'${folderId}' in parents and trashed = false`;
+    const params = new URLSearchParams({
+      q,
+      fields: 'nextPageToken,files(id,name,mimeType,size)',
+      pageSize: '1000',
+      key: apiKey
+    });
+    if (pageToken) params.set('pageToken', pageToken);
+
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.error?.message || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    for (const f of data.files || []) {
+      if (f.id && f.name) files.push(f);
+    }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return files;
+}
+
+function buildVideoEntries(rawFiles, isEdited) {
+  const seen = new Set();
+  const out = [];
+  for (const f of rawFiles) {
+    const isVid = String(f.mimeType || '').startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(f.name);
+    if (!isVid) continue;
+    const size = Number(f.size || 0);
+    const key = `${f.name.toLowerCase()}::${size}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const title = isEdited
+      ? f.name.replace(/\.[^.]+$/, '').replace(/\(\d+\)$/, '').replace(/_/g, ' ').trim() || f.name
+      : f.name;
+    out.push({
+      id: f.id,
+      name: f.name,
+      title,
+      size,
+      previewUrl: `https://drive.google.com/file/d/${f.id}/preview`,
+      thumbnailUrl: `https://drive.google.com/thumbnail?id=${f.id}&sz=${isEdited ? 'w800' : 'w600'}`,
+      downloadUrl: `https://drive.google.com/uc?export=download&id=${f.id}`
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  return out;
+}
+
+async function fetchDriveFolderIds() {
+  const folderId = extractDriveFolderId(el.driveFolderUrl.value.trim());
+  const apiKey = el.driveApiKey.value.trim();
+
+  if (!folderId) {
     showToast('Cole o link ou ID válido da pasta do Google Drive.');
     return;
   }
@@ -277,37 +341,15 @@ async function fetchDriveFolderIds() {
   }
 
   localStorage.setItem('admin_drive_api_key', apiKey);
-  const folderId = match[1];
-  const map = new Map();
-  let pageToken = '';
   el.btnFetchDrive.disabled = true;
   el.driveMapStatus.textContent = 'Buscando arquivos na pasta do Drive...';
 
   try {
-    do {
-      const q = `'${folderId}' in parents and trashed = false`;
-      const params = new URLSearchParams({
-        q,
-        fields: 'nextPageToken,files(id,name,mimeType)',
-        pageSize: '1000',
-        key: apiKey
-      });
-      if (pageToken) params.set('pageToken', pageToken);
-
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`);
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err?.error?.message || `HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      for (const f of data.files || []) {
-        if (f.id && f.name) {
-          map.set(f.name.toLowerCase(), `https://drive.google.com/uc?export=download&id=${f.id}`);
-        }
-      }
-      pageToken = data.nextPageToken || '';
-    } while (pageToken);
-
+    const files = await listDriveFolderFiles(folderId, apiKey);
+    const map = new Map();
+    for (const f of files) {
+      map.set(f.name.toLowerCase(), `https://drive.google.com/uc?export=download&id=${f.id}`);
+    }
     state.driveMap = map;
     updateDriveMatchSummary();
     logLine(`Drive API retornou ${map.size} arquivo(s) da pasta ${folderId}.`);
@@ -316,6 +358,47 @@ async function fetchDriveFolderIds() {
     logLine(`Erro Drive API: ${err.message}`);
   } finally {
     el.btnFetchDrive.disabled = false;
+  }
+}
+
+async function fetchDriveVideos() {
+  const editedId = extractDriveFolderId(el.driveEditedVideosUrl.value.trim());
+  const rawId = extractDriveFolderId(el.driveRawVideosUrl.value.trim());
+  const apiKey = el.driveApiKey.value.trim();
+
+  if (!editedId && !rawId) {
+    showToast('Informe pelo menos uma pasta de vídeos do Drive.');
+    return;
+  }
+  if (!apiKey) {
+    showToast('Informe sua Google Drive API Key acima.');
+    return;
+  }
+
+  localStorage.setItem('admin_drive_api_key', apiKey);
+  el.btnFetchVideos.disabled = true;
+  el.videosFetchStatus.textContent = 'Buscando vídeos no Drive...';
+
+  try {
+    const [editedFiles, rawFiles] = await Promise.all([
+      editedId ? listDriveFolderFiles(editedId, apiKey) : Promise.resolve([]),
+      rawId ? listDriveFolderFiles(rawId, apiKey) : Promise.resolve([])
+    ]);
+    const edited = buildVideoEntries(editedFiles, true);
+    const raw = buildVideoEntries(rawFiles, false);
+    state.videosData = {
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      edited,
+      raw
+    };
+    el.videosFetchStatus.textContent = `Vídeos carregados: ${edited.length} editado(s) e ${raw.length} sem edição.`;
+    logLine(`Vídeos Drive: ${edited.length} editados, ${raw.length} sem edição.`);
+  } catch (err) {
+    el.videosFetchStatus.textContent = `Erro ao buscar vídeos: ${err.message}`;
+    logLine(`Erro Vídeos Drive: ${err.message}`);
+  } finally {
+    el.btnFetchVideos.disabled = false;
   }
 }
 
@@ -448,6 +531,7 @@ async function processPhotos() {
       photos
     };
 
+    const hasVideos = Boolean(state.videosData && (state.videosData.edited.length || state.videosData.raw.length));
     const catalogEntry = {
       slug,
       title,
@@ -457,10 +541,15 @@ async function processPhotos() {
       listed: el.evListed.checked,
       cover: webpOutputs[0]?.path || '',
       photoCount: photos.length,
-      indexPath: `events/${slug}/faces-index.json`
+      indexPath: `events/${slug}/faces-index.json`,
+      ...(hasVideos ? {
+        videosPath: `events/${slug}/videos.json`,
+        editedVideoCount: state.videosData.edited.length,
+        rawVideoCount: state.videosData.raw.length
+      } : {})
     };
 
-    state.processed = { slug, indexData, webpOutputs, catalogEntry };
+    state.processed = { slug, indexData, videosData: hasVideos ? state.videosData : null, webpOutputs, catalogEntry };
     const secs = ((performance.now() - startedAt) / 1000).toFixed(1);
     el.statStatus.textContent = `Pronto para publicar (${secs}s)`;
     logLine(`Concluído: ${photos.length} fotos, ${totalFaces} rostos (${(totalWebpBytes / 1048576).toFixed(1)} MB WebP).`);
@@ -485,12 +574,13 @@ function buildUpdatedCatalog(entry) {
 
 async function publishProcessedEventToGitHub() {
   if (!state.processed || state.busy) return;
-  const { slug, indexData, webpOutputs, catalogEntry } = state.processed;
+  const { slug, indexData, videosData, webpOutputs, catalogEntry } = state.processed;
   const nextCatalog = buildUpdatedCatalog(catalogEntry);
 
   const filesToCommit = [
     ...webpOutputs.map((w) => ({ path: w.path, content: w.blob })),
     { path: `events/${slug}/faces-index.json`, content: JSON.stringify(indexData) },
+    ...(videosData ? [{ path: `events/${slug}/videos.json`, content: JSON.stringify(videosData, null, 2) + '\n' }] : []),
     { path: CONFIG.eventsCatalogPath, content: JSON.stringify({ version: 1, events: nextCatalog }, null, 2) + '\n' }
   ];
 
@@ -626,7 +716,7 @@ async function pushCommitToGitHub(files, message) {
 
 async function saveToLocalDirectory() {
   if (!state.processed) return;
-  const { slug, indexData, webpOutputs, catalogEntry } = state.processed;
+  const { slug, indexData, videosData, webpOutputs, catalogEntry } = state.processed;
   const nextCatalog = buildUpdatedCatalog(catalogEntry);
 
   try {
@@ -648,6 +738,13 @@ async function saveToLocalDirectory() {
     await idxWr.write(JSON.stringify(indexData));
     await idxWr.close();
 
+    if (videosData) {
+      const vidFh = await slugDir.getFileHandle('videos.json', { create: true });
+      const vidWr = await vidFh.createWritable();
+      await vidWr.write(JSON.stringify(videosData, null, 2) + '\n');
+      await vidWr.close();
+    }
+
     const catFh = await eventsDir.getFileHandle('events.json', { create: true });
     const catWr = await catFh.createWritable();
     await catWr.write(JSON.stringify({ version: 1, events: nextCatalog }, null, 2) + '\n');
@@ -665,7 +762,7 @@ async function saveToLocalDirectory() {
 
 async function downloadZipArchive() {
   if (!state.processed || !window.JSZip) return;
-  const { slug, indexData, webpOutputs, catalogEntry } = state.processed;
+  const { slug, indexData, videosData, webpOutputs, catalogEntry } = state.processed;
   const nextCatalog = buildUpdatedCatalog(catalogEntry);
 
   el.btnDownloadZip.disabled = true;
@@ -681,6 +778,7 @@ async function downloadZipArchive() {
       photosFolder.file(w.name, w.blob);
     }
     slugFolder.file('faces-index.json', JSON.stringify(indexData));
+    if (videosData) slugFolder.file('videos.json', JSON.stringify(videosData, null, 2) + '\n');
     eventsFolder.file('events.json', JSON.stringify({ version: 1, events: nextCatalog }, null, 2) + '\n');
 
     const blob = await zip.generateAsync({ type: 'blob' });

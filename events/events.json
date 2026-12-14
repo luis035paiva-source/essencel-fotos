@@ -10,7 +10,10 @@
       "listed": true,
       "cover": "events/formatura-samira-5-ano/photos/IMG_1030.webp",
       "photoCount": 170,
-      "indexPath": "events/formatura-samira-5-ano/faces-index.json"
+      "indexPath": "events/formatura-samira-5-ano/faces-index.json",
+      "videosPath": "events/formatura-samira-5-ano/videos.json",
+      "editedVideoCount": 2,
+      "rawVideoCount": 126
     }
   ]
 }

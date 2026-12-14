@@ -119,6 +119,25 @@
       </div>
       <p id="drive-map-status" class="hint">Nenhum mapa do Drive carregado ainda.</p>
 
+      <hr class="sep">
+
+      <h3>Vídeos do Evento no Google Drive (Opcional)</h3>
+      <p class="hint">Adicione os links ou IDs das pastas de vídeos (player embutido + download original sem pesar o GitHub).</p>
+      <div class="grid" style="margin-top: 10px;">
+        <label class="field">
+          Pasta de Vídeos Editados (Drive)
+          <input id="drive-edited-videos-url" type="text" placeholder="Link ou ID da pasta (opcional)">
+        </label>
+        <label class="field">
+          Pasta de Vídeos Sem Edição (Drive)
+          <input id="drive-raw-videos-url" type="text" placeholder="Link ou ID da pasta (opcional)">
+        </label>
+      </div>
+      <div class="row-actions">
+        <button id="btn-fetch-videos" type="button" class="btn btn-secondary">Buscar vídeos no Drive</button>
+      </div>
+      <p id="videos-fetch-status" class="hint">Nenhum vídeo vinculado.</p>
+
       <div class="row-actions" style="margin-top: 16px;">
         <button id="btn-process" type="button" class="btn btn-primary" disabled>Processar Fotos (WebP + IA Facial)</button>
       </div>
