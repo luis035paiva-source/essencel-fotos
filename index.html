@@ -96,6 +96,9 @@
           <input id="input-gallery" type="file" accept="image/*" hidden>
 
           <p class="privacy-note">A foto enviada é analisada apenas no seu dispositivo e nunca é salva.</p>
+          <div class="help-trigger-row">
+            <button id="btn-open-help" type="button" class="btn-link help-trigger-btn">Como funciona?</button>
+          </div>
 
           <div id="query-panel" class="query-panel" hidden>
             <div class="query-preview-row">
@@ -237,6 +240,78 @@
         <button id="btn-originals-close" type="button" class="btn btn-secondary btn-sm">Fechar</button>
       </div>
       <div id="originals-list" class="originals-list"></div>
+    </div>
+  </div>
+
+  <div id="tutorial-modal" class="modal-overlay tutorial-modal" hidden aria-modal="true" role="dialog" aria-labelledby="tutorial-title">
+    <div class="modal-card tutorial-card">
+      <div class="tutorial-head">
+        <h2 id="tutorial-title">Como encontrar suas fotos</h2>
+        <div class="tutorial-close-slot">
+          <span id="tutorial-countdown" class="tutorial-countdown" aria-live="polite" hidden>5s</span>
+          <button id="tutorial-close" type="button" class="tutorial-close" aria-label="Fechar tutorial" hidden>&times;</button>
+        </div>
+      </div>
+      <p id="tutorial-subtitle" class="tutorial-sub">Veja em 9 segundos como buscar e baixar suas fotos.</p>
+
+      <div class="demo-stage" aria-hidden="true">
+        <div class="demo-scene demo-scene-1">
+          <div class="demo-btn-mock">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <span>Escolher da galeria</span>
+          </div>
+          <span class="demo-tap-ring"></span>
+          <div class="demo-scan-row">
+            <span class="demo-avatar">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+            </span>
+            <div class="demo-scan-meta">
+              <span class="demo-scan-label">Analisando rosto</span>
+              <span class="demo-scan-track"><span class="demo-scan-fill"></span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-scene demo-scene-2">
+          <div class="demo-filter-bar">
+            <span>Precisão</span>
+            <span class="demo-slider-track"><span class="demo-slider-thumb"></span></span>
+            <span class="demo-count-pill">14 fotos</span>
+          </div>
+          <div class="demo-grid">
+            <span class="demo-tile demo-tile-1"></span>
+            <span class="demo-tile demo-tile-2"></span>
+            <span class="demo-tile demo-tile-3"></span>
+            <span class="demo-tile demo-tile-4"></span>
+          </div>
+        </div>
+
+        <div class="demo-scene demo-scene-3">
+          <div class="demo-selected-frame">
+            <span class="demo-check-circle">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            </span>
+          </div>
+          <div class="demo-download-pill">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Baixar em qualidade máxima</span>
+          </div>
+        </div>
+
+        <div class="demo-progress-track">
+          <span class="demo-progress-bar"></span>
+        </div>
+      </div>
+
+      <ol class="demo-captions">
+        <li class="demo-caption cap-1"><strong>1.</strong> Envie o rosto</li>
+        <li class="demo-caption cap-2"><strong>2.</strong> Veja as fotos</li>
+        <li class="demo-caption cap-3"><strong>3.</strong> Baixe em alta</li>
+      </ol>
+
+      <div class="tutorial-footer">
+        <button id="tutorial-cta" type="button" class="btn btn-primary tutorial-cta" hidden>Entendi, começar</button>
+      </div>
     </div>
   </div>
 

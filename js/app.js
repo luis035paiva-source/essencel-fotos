@@ -80,6 +80,13 @@ const el = {
   originalsList: document.getElementById('originals-list'),
   btnOriginalsSeq: document.getElementById('btn-originals-seq'),
   btnOriginalsClose: document.getElementById('btn-originals-close'),
+  btnOpenHelp: document.getElementById('btn-open-help'),
+  tutorialModal: document.getElementById('tutorial-modal'),
+  tutorialTitle: document.getElementById('tutorial-title'),
+  tutorialSubtitle: document.getElementById('tutorial-subtitle'),
+  tutorialCountdown: document.getElementById('tutorial-countdown'),
+  tutorialClose: document.getElementById('tutorial-close'),
+  tutorialCta: document.getElementById('tutorial-cta'),
   toast: document.getElementById('toast')
 };
 
@@ -102,7 +109,12 @@ const state = {
   thumbUrl: '',
   cameraStream: null,
   toastTimer: null,
-  seqTimer: null
+  seqTimer: null,
+  tutorialLocked: false,
+  tutorialCountdownTimer: null,
+  idleTimer: null,
+  idleHelpShown: false,
+  lastActivityTs: 0
 };
 
 init();
@@ -300,6 +312,13 @@ function bindEvents() {
     if (e.target === el.originalsModal) closeOriginalsModal();
   });
 
+  el.btnOpenHelp.addEventListener('click', () => openTutorialModal('manual'));
+  el.tutorialClose.addEventListener('click', closeTutorialModal);
+  el.tutorialCta.addEventListener('click', closeTutorialModal);
+  el.tutorialModal.addEventListener('click', (e) => {
+    if (e.target === el.tutorialModal && !state.tutorialLocked) closeTutorialModal();
+  });
+
   el.btnCameraClose.addEventListener('click', closeCameraModal);
   el.btnSnap.addEventListener('click', captureWebcamFrame);
   el.cameraModal.addEventListener('click', (e) => {
@@ -336,6 +355,8 @@ function bindEvents() {
       closeOriginalsModal();
     } else if (!el.cameraModal.hidden && e.key === 'Escape') {
       closeCameraModal();
+    } else if (!el.tutorialModal.hidden && e.key === 'Escape') {
+      closeTutorialModal();
     }
   });
 
@@ -389,6 +410,7 @@ async function openEventView(eventObj) {
     updateStatsAndTabs();
     el.btnShowAll.hidden = true;
     renderCurrentView();
+    initTutorialAndIdle();
   } catch {
     el.indexStats.textContent = 'Erro ao carregar álbum';
     showToast('Não foi possível carregar o índice de fotos.');
@@ -538,6 +560,7 @@ function updateVideosLoadMore(total) {
 }
 
 function openVideoModal(video) {
+  stopIdleTimer();
   state.lastFocused = document.activeElement;
   el.videoIframe.src = video.previewUrl;
   el.videoMeta.textContent = video.title || video.name;
@@ -555,6 +578,7 @@ function closeVideoModal() {
     state.lastFocused.focus({ preventScroll: true });
   }
   state.lastFocused = null;
+  resumeIdleWatcherIfReady();
 }
 
 function setAiStatus(type, text) {
@@ -577,6 +601,7 @@ async function handleCameraTrigger() {
     el.cameraVideo.srcObject = state.cameraStream;
     el.cameraModal.hidden = false;
     document.body.classList.add('modal-open');
+    stopIdleTimer();
   } catch {
     el.inputCamera.click();
   }
@@ -590,6 +615,7 @@ function closeCameraModal() {
     state.cameraStream = null;
   }
   el.cameraVideo.srcObject = null;
+  resumeIdleWatcherIfReady();
 }
 
 function captureWebcamFrame() {
@@ -625,6 +651,7 @@ function nextFrame() {
 async function analyzeQueryPhoto(source) {
   if (state.isAnalyzing) return;
   state.isAnalyzing = true;
+  stopIdleTimer();
   el.btnCamera.disabled = true;
   el.btnGallery.disabled = true;
   if (state.selectMode) toggleSelectMode(false);
@@ -688,6 +715,7 @@ async function analyzeQueryPhoto(source) {
     el.btnCamera.disabled = false;
     el.btnGallery.disabled = false;
     el.searchLoading.hidden = true;
+    resumeIdleWatcherIfReady();
   }
 }
 
@@ -962,6 +990,7 @@ function openOriginalsModal() {
   const items = getSelectedItems();
   if (items.length === 0) return;
 
+  stopIdleTimer();
   state.lastFocused = document.activeElement;
   el.originalsList.innerHTML = '';
   const frag = document.createDocumentFragment();
@@ -998,6 +1027,7 @@ function closeOriginalsModal() {
     state.lastFocused.focus({ preventScroll: true });
   }
   state.lastFocused = null;
+  resumeIdleWatcherIfReady();
 }
 
 function downloadOriginalsSequentially() {
@@ -1061,6 +1091,7 @@ function configureDownloadLink(anchor, photo) {
 }
 
 function openLightbox(index) {
+  stopIdleTimer();
   state.lastFocused = document.activeElement;
   state.lightboxIndex = index;
   const single = state.displayedItems.length <= 1;
@@ -1081,6 +1112,7 @@ function closeLightbox() {
     state.lastFocused.focus({ preventScroll: true });
   }
   state.lastFocused = null;
+  resumeIdleWatcherIfReady();
 }
 
 function stepLightbox(delta) {
@@ -1118,6 +1150,136 @@ function updatePrecisionLabel(value) {
   if (value <= 0.46) el.precisionValue.textContent = 'Mais exata';
   else if (value <= 0.56) el.precisionValue.textContent = 'Equilibrada';
   else el.precisionValue.textContent = 'Mais abrangente';
+}
+
+function initTutorialAndIdle() {
+  let seen = false;
+  try {
+    seen = Boolean(localStorage.getItem(CONFIG.tutorialStorageKey));
+  } catch {
+    seen = false;
+  }
+
+  const events = ['pointerdown', 'keydown', 'touchstart', 'scroll', 'input', 'change'];
+  for (const evtName of events) {
+    window.addEventListener(evtName, onUserActivity, { passive: true });
+  }
+
+  if (!seen) {
+    openTutorialModal('first-visit');
+  } else {
+    resetIdleTimer();
+  }
+}
+
+function hasAnyModalOpen() {
+  return !el.lightbox.hidden
+    || !el.videoModal.hidden
+    || !el.cameraModal.hidden
+    || !el.originalsModal.hidden
+    || !el.tutorialModal.hidden
+    || !el.pinGate.hidden;
+}
+
+function onUserActivity() {
+  const now = Date.now();
+  if (now - state.lastActivityTs < 400) return;
+  state.lastActivityTs = now;
+  if (!state.idleHelpShown && !hasAnyModalOpen() && !state.isAnalyzing) {
+    resetIdleTimer();
+  }
+}
+
+function stopIdleTimer() {
+  clearTimeout(state.idleTimer);
+  state.idleTimer = null;
+}
+
+function resetIdleTimer() {
+  stopIdleTimer();
+  if (state.idleHelpShown || hasAnyModalOpen() || state.isAnalyzing) return;
+  state.idleTimer = setTimeout(() => {
+    if (!state.idleHelpShown && !hasAnyModalOpen() && !state.isAnalyzing) {
+      state.idleHelpShown = true;
+      openTutorialModal('idle');
+    }
+  }, CONFIG.tutorialIdleMs);
+}
+
+function resumeIdleWatcherIfReady() {
+  if (!state.idleHelpShown && !hasAnyModalOpen() && !state.isAnalyzing) {
+    resetIdleTimer();
+  }
+}
+
+function openTutorialModal(mode) {
+  stopIdleTimer();
+  clearInterval(state.tutorialCountdownTimer);
+  state.tutorialCountdownTimer = null;
+  state.lastFocused = document.activeElement;
+
+  const isIdle = mode === 'idle';
+  el.tutorialTitle.textContent = isIdle ? 'Em dúvida?' : 'Como encontrar suas fotos';
+  el.tutorialSubtitle.textContent = isIdle
+    ? 'Veja em 9 segundos como encontrar e baixar as fotos em qualidade máxima.'
+    : 'Veja em 9 segundos como buscar e baixar suas fotos.';
+
+  el.tutorialModal.classList.remove('is-open');
+  void el.tutorialModal.offsetWidth;
+  el.tutorialModal.hidden = false;
+  el.tutorialModal.classList.add('is-open');
+  document.body.classList.add('modal-open');
+
+  if (mode === 'first-visit') {
+    state.tutorialLocked = true;
+    let remaining = Math.ceil(CONFIG.tutorialFirstVisitDelayMs / 1000);
+    el.tutorialClose.hidden = true;
+    el.tutorialCta.hidden = true;
+    el.tutorialCountdown.textContent = `${remaining}s`;
+    el.tutorialCountdown.hidden = false;
+
+    state.tutorialCountdownTimer = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearInterval(state.tutorialCountdownTimer);
+        state.tutorialCountdownTimer = null;
+        unlockTutorialClose();
+      } else {
+        el.tutorialCountdown.textContent = `${remaining}s`;
+      }
+    }, 1000);
+  } else {
+    unlockTutorialClose();
+  }
+}
+
+function unlockTutorialClose() {
+  state.tutorialLocked = false;
+  el.tutorialCountdown.hidden = true;
+  el.tutorialClose.hidden = false;
+  el.tutorialCta.hidden = false;
+  el.tutorialClose.focus({ preventScroll: true });
+}
+
+function closeTutorialModal() {
+  if (state.tutorialLocked) return;
+  clearInterval(state.tutorialCountdownTimer);
+  state.tutorialCountdownTimer = null;
+  el.tutorialModal.classList.remove('is-open');
+  el.tutorialModal.hidden = true;
+  document.body.classList.remove('modal-open');
+
+  try {
+    localStorage.setItem(CONFIG.tutorialStorageKey, '1');
+  } catch {
+    // ignore storage errors
+  }
+
+  if (state.lastFocused && typeof state.lastFocused.focus === 'function') {
+    state.lastFocused.focus({ preventScroll: true });
+  }
+  state.lastFocused = null;
+  resumeIdleWatcherIfReady();
 }
 
 function showToast(message) {

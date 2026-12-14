@@ -19,5 +19,8 @@ export const CONFIG = {
   minConfidence: 0.5,
   previewMaxWidth: 1400,
   previewQuality: 0.82,
-  descriptorDecimals: 5
+  descriptorDecimals: 5,
+  tutorialFirstVisitDelayMs: 5000,
+  tutorialIdleMs: 20000,
+  tutorialStorageKey: 'essencel_tutorial_seen_v1'
 };
