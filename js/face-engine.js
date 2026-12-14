@@ -10,12 +10,17 @@ export async function loadModels(onProgress) {
 
   modelsPromise = (async () => {
     const base = CONFIG.modelBaseUrl;
-    onProgress?.('Carregando detector facial (1/3)...');
-    await faceapi.nets.ssdMobilenetv1.loadFromUri(base);
-    onProgress?.('Carregando pontos faciais (2/3)...');
-    await faceapi.nets.faceLandmark68Net.loadFromUri(base);
-    onProgress?.('Carregando reconhecimento facial (3/3)...');
-    await faceapi.nets.faceRecognitionNet.loadFromUri(base);
+    let loaded = 0;
+    onProgress?.('Carregando modelos de IA (0/3)...');
+    const step = (netPromise) => netPromise.then(() => {
+      loaded += 1;
+      onProgress?.(`Carregando modelos de IA (${loaded}/3)...`);
+    });
+    await Promise.all([
+      step(faceapi.nets.ssdMobilenetv1.loadFromUri(base)),
+      step(faceapi.nets.faceLandmark68Net.loadFromUri(base)),
+      step(faceapi.nets.faceRecognitionNet.loadFromUri(base))
+    ]);
     onProgress?.('Modelos prontos.');
   })().catch((err) => {
     modelsPromise = null;
@@ -89,36 +94,39 @@ export async function extractAllFaces(source, options = {}) {
   await loadModels(onProgress);
   const image = await loadImage(source);
   const { canvas } = drawResizedCanvas(image, maxDim);
+  const width = canvas.width;
+  const height = canvas.height;
 
-  const detectorOpts = new faceapi.SsdMobilenetv1Options({ minConfidence });
-  const detections = await faceapi
-    .detectAllFaces(canvas, detectorOpts)
-    .withFaceLandmarks()
-    .withFaceDescriptors();
+  try {
+    const detectorOpts = new faceapi.SsdMobilenetv1Options({ minConfidence });
+    const detections = await faceapi
+      .detectAllFaces(canvas, detectorOpts)
+      .withFaceLandmarks()
+      .withFaceDescriptors();
 
-  const faces = detections.map((det) => {
-    const { x, y, width, height } = det.detection.box;
-    return {
-      box: {
-        x: Math.round(x),
-        y: Math.round(y),
-        width: Math.round(width),
-        height: Math.round(height)
-      },
-      score: Number(det.detection.score.toFixed(4)),
-      descriptor: det.descriptor
-    };
-  });
+    const faces = detections.map((det) => {
+      const box = det.detection.box;
+      return {
+        box: {
+          x: Math.round(box.x),
+          y: Math.round(box.y),
+          width: Math.round(box.width),
+          height: Math.round(box.height)
+        },
+        score: Number(det.detection.score.toFixed(4)),
+        descriptor: det.descriptor
+      };
+    });
 
-  return {
-    width: canvas.width,
-    height: canvas.height,
-    faces
-  };
+    return { width, height, faces };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 export async function extractPrimaryFace(source, options = {}) {
-  const result = await extractAllFaces(source, options);
+  const result = await extractAllFaces(source, { ...options, maxDim: options.maxDim ?? 512 });
   if (result.faces.length === 0) return null;
 
   let primary = result.faces[0];

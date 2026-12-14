@@ -1,6 +1,8 @@
 import { CONFIG } from './config.js';
 import { loadModels, extractPrimaryFace, findMatchingPhotos } from './face-engine.js';
 
+const PAGE_SIZE = 24;
+
 const el = {
   homeView: document.getElementById('home-view'),
   siteTitle: document.getElementById('site-title'),
@@ -31,9 +33,15 @@ const el = {
   precisionValue: document.getElementById('precision-value'),
   resultsTitle: document.getElementById('results-title'),
   btnShowAll: document.getElementById('btn-show-all'),
+  searchLoading: document.getElementById('search-loading'),
+  searchLoadingText: document.getElementById('search-loading-text'),
   galleryGrid: document.getElementById('gallery-grid'),
+  loadMoreWrap: document.getElementById('load-more-wrap'),
+  btnLoadMore: document.getElementById('btn-load-more'),
   emptyState: document.getElementById('empty-state'),
   emptyText: document.getElementById('empty-text'),
+  btnBroaden: document.getElementById('btn-broaden'),
+  btnEmptyShowAll: document.getElementById('btn-empty-show-all'),
   cameraModal: document.getElementById('camera-modal'),
   cameraVideo: document.getElementById('camera-video'),
   btnCameraClose: document.getElementById('btn-camera-close'),
@@ -52,6 +60,7 @@ const state = {
   activeEvent: null,
   allPhotos: [],
   displayedItems: [],
+  visibleCount: PAGE_SIZE,
   lastQueryDescriptor: null,
   showAllMode: false,
   lightboxIndex: -1,
@@ -135,6 +144,7 @@ function renderHome(events) {
       img.src = ev.cover;
       img.alt = ev.title;
       img.loading = 'lazy';
+      img.decoding = 'async';
       card.appendChild(img);
     }
 
@@ -208,6 +218,21 @@ function bindEvents() {
     renderCurrentView();
   });
 
+  el.btnLoadMore.addEventListener('click', appendMoreCards);
+
+  el.btnBroaden.addEventListener('click', () => {
+    const next = Math.min(CONFIG.maxThreshold, Number(el.precisionSlider.value) + 0.06);
+    el.precisionSlider.value = next.toFixed(2);
+    updatePrecisionLabel(next);
+    state.showAllMode = false;
+    if (state.lastQueryDescriptor) applyFilter();
+  });
+
+  el.btnEmptyShowAll.addEventListener('click', () => {
+    state.showAllMode = true;
+    renderCurrentView();
+  });
+
   el.btnCameraClose.addEventListener('click', closeCameraModal);
   el.btnSnap.addEventListener('click', captureWebcamFrame);
 
@@ -244,6 +269,12 @@ function bindEvents() {
 
 async function openEventView(eventObj) {
   el.eventView.hidden = false;
+
+  setAiStatus('loading', 'Carregando reconhecimento facial...');
+  loadModels((msg) => setAiStatus('loading', msg))
+    .then(() => setAiStatus('ready', 'Reconhecimento pronto para uso'))
+    .catch(() => setAiStatus('error', 'Falha ao carregar modelos de IA'));
+
   try {
     const res = await fetch(eventObj.indexPath, { cache: 'no-cache' });
     if (!res.ok) throw new Error('Falha ao carregar índice');
@@ -257,11 +288,6 @@ async function openEventView(eventObj) {
     el.indexStats.textContent = 'Erro ao carregar álbum';
     showToast('Não foi possível carregar o índice de fotos.');
   }
-
-  setAiStatus('loading', 'Carregando reconhecimento facial...');
-  loadModels((msg) => setAiStatus('loading', msg))
-    .then(() => setAiStatus('ready', 'Reconhecimento pronto para uso'))
-    .catch(() => setAiStatus('error', 'Falha ao carregar modelos de IA'));
 }
 
 function setAiStatus(type, text) {
@@ -321,6 +347,10 @@ function onFilePicked(input) {
   if (file) analyzeQueryPhoto(file);
 }
 
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
 async function analyzeQueryPhoto(source) {
   if (state.thumbUrl) URL.revokeObjectURL(state.thumbUrl);
   state.thumbUrl = URL.createObjectURL(source);
@@ -328,18 +358,35 @@ async function analyzeQueryPhoto(source) {
   el.queryPanel.hidden = false;
   el.queryMessage.textContent = 'Analisando rosto na foto...';
 
+  el.galleryGrid.innerHTML = '';
+  el.loadMoreWrap.hidden = true;
+  el.emptyState.hidden = true;
+  el.resultsTitle.textContent = 'Buscando fotos...';
+  el.searchLoadingText.textContent = 'Analisando rosto e comparando com o álbum...';
+  el.searchLoading.hidden = false;
+  el.queryPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  await nextFrame();
+  await nextFrame();
+
   try {
     setAiStatus('loading', 'Analisando rosto...');
     const result = await extractPrimaryFace(source, {
-      onProgress: (msg) => setAiStatus('loading', msg)
+      maxDim: 512,
+      onProgress: (msg) => {
+        setAiStatus('loading', msg);
+        el.searchLoadingText.textContent = msg;
+      }
     });
     setAiStatus('ready', 'Reconhecimento pronto para uso');
 
     if (!result) {
       state.lastQueryDescriptor = null;
+      state.displayedItems = [];
       state.showAllMode = false;
+      el.resultsTitle.textContent = '0 fotos encontradas';
       el.queryMessage.textContent = 'Nenhum rosto detectado. Tente uma foto mais nítida e de frente.';
-      renderEmpty('Nenhum rosto foi identificado na foto enviada.');
+      renderEmpty('Nenhum rosto foi identificado na foto enviada. Tente outra foto com o rosto visível e boa iluminação.');
       return;
     }
 
@@ -352,8 +399,12 @@ async function analyzeQueryPhoto(source) {
     applyFilter();
   } catch {
     setAiStatus('error', 'Erro ao analisar a foto');
+    el.resultsTitle.textContent = 'Erro na busca';
     el.queryMessage.textContent = 'Não foi possível processar essa imagem.';
+    renderEmpty('Não foi possível processar a imagem enviada neste aparelho. Tente outra foto.');
     showToast('Erro ao processar a foto enviada.');
+  } finally {
+    el.searchLoading.hidden = true;
   }
 }
 
@@ -364,12 +415,14 @@ function applyFilter() {
     photo: m.photo,
     distance: m.distance
   }));
+  state.visibleCount = PAGE_SIZE;
   renderGallery(true);
 }
 
 function renderCurrentView() {
   if (state.showAllMode) {
     state.displayedItems = state.allPhotos.map((photo) => ({ photo, distance: null }));
+    state.visibleCount = PAGE_SIZE;
     el.btnShowAll.textContent = state.lastQueryDescriptor ? 'Voltar aos resultados' : 'Ver todas as fotos';
     renderGallery(false);
     return;
@@ -380,73 +433,106 @@ function renderCurrentView() {
     applyFilter();
   } else {
     state.displayedItems = state.allPhotos.map((photo) => ({ photo, distance: null }));
+    state.visibleCount = PAGE_SIZE;
     renderGallery(false);
   }
 }
 
 function renderGallery(isSearchResult) {
   const items = state.displayedItems;
-  if (isSearchResult) {
-    el.resultsTitle.textContent = `${items.length} ${items.length === 1 ? 'foto encontrada' : 'fotos encontradas'}`;
-  } else {
-    el.resultsTitle.textContent = `Todas as fotos (${items.length})`;
-  }
+  el.resultsTitle.textContent = isSearchResult
+    ? `${items.length} ${items.length === 1 ? 'foto encontrada' : 'fotos encontradas'}`
+    : `Todas as fotos (${items.length})`;
 
   el.galleryGrid.innerHTML = '';
+  el.loadMoreWrap.hidden = true;
+
   if (items.length === 0) {
     const msg = isSearchResult
-      ? 'Nenhuma foto encontrada com essa precisão. Deslize para "Mais abrangente" ou tente outra foto.'
+      ? 'Nenhuma foto encontrada com esse rosto nessa precisão. Você pode ampliar a busca abaixo ou ver o álbum completo.'
       : 'Ainda não há fotos publicadas neste álbum.';
     renderEmpty(msg);
     return;
   }
 
   el.emptyState.hidden = true;
+  appendRange(0, Math.min(state.visibleCount, items.length));
+  updateLoadMoreButton();
+}
+
+function appendMoreCards() {
+  const start = state.visibleCount;
+  state.visibleCount = Math.min(state.displayedItems.length, state.visibleCount + PAGE_SIZE);
+  appendRange(start, state.visibleCount);
+  updateLoadMoreButton();
+}
+
+function appendRange(start, end) {
   const frag = document.createDocumentFragment();
-
-  items.forEach((item, index) => {
-    const card = document.createElement('article');
-    card.className = 'photo-card';
-
-    const openBtn = document.createElement('button');
-    openBtn.type = 'button';
-    openBtn.className = 'photo-open';
-    openBtn.setAttribute('aria-label', `Abrir foto ${item.photo.name || index + 1}`);
-    openBtn.addEventListener('click', () => openLightbox(index));
-
-    const img = document.createElement('img');
-    img.src = item.photo.file;
-    img.alt = item.photo.name || `Foto ${index + 1}`;
-    img.loading = 'lazy';
-    openBtn.appendChild(img);
-    card.appendChild(openBtn);
-
-    if (item.distance !== null) {
-      const badge = document.createElement('span');
-      badge.className = 'match-badge';
-      badge.textContent = item.distance <= 0.44 ? 'Muito parecida' : 'Parecida';
-      card.appendChild(badge);
-    }
-
-    const dl = document.createElement('a');
-    dl.className = 'card-download';
-    configureDownloadLink(dl, item.photo);
-    dl.title = 'Baixar em qualidade máxima';
-    dl.setAttribute('aria-label', `Baixar ${item.photo.name || 'foto'} em qualidade máxima`);
-    dl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
-    dl.addEventListener('click', () => showToast('Baixando foto em qualidade máxima...'));
-    card.appendChild(dl);
-
-    frag.appendChild(card);
-  });
-
+  for (let index = start; index < end; index++) {
+    frag.appendChild(createPhotoCard(state.displayedItems[index], index));
+  }
   el.galleryGrid.appendChild(frag);
+}
+
+function createPhotoCard(item, index) {
+  const card = document.createElement('article');
+  card.className = 'photo-card';
+
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'photo-open';
+  openBtn.setAttribute('aria-label', `Abrir foto ${item.photo.name || index + 1}`);
+  openBtn.addEventListener('click', () => openLightbox(index));
+
+  const img = document.createElement('img');
+  img.src = item.photo.file;
+  img.alt = item.photo.name || `Foto ${index + 1}`;
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  openBtn.appendChild(img);
+  card.appendChild(openBtn);
+
+  if (item.distance !== null) {
+    const badge = document.createElement('span');
+    badge.className = 'match-badge';
+    badge.textContent = item.distance <= 0.44 ? 'Muito parecida' : 'Parecida';
+    card.appendChild(badge);
+  }
+
+  const dl = document.createElement('a');
+  dl.className = 'card-download';
+  configureDownloadLink(dl, item.photo);
+  dl.title = 'Baixar em qualidade máxima';
+  dl.setAttribute('aria-label', `Baixar ${item.photo.name || 'foto'} em qualidade máxima`);
+  dl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+  dl.addEventListener('click', () => showToast('Baixando foto em qualidade máxima...'));
+  card.appendChild(dl);
+
+  return card;
+}
+
+function updateLoadMoreButton() {
+  const total = state.displayedItems.length;
+  const shown = Math.min(state.visibleCount, total);
+  if (shown >= total) {
+    el.loadMoreWrap.hidden = true;
+    return;
+  }
+  el.btnLoadMore.textContent = `Carregar mais fotos (${shown} de ${total})`;
+  el.loadMoreWrap.hidden = false;
 }
 
 function renderEmpty(message) {
   el.galleryGrid.innerHTML = '';
+  el.loadMoreWrap.hidden = true;
   el.emptyText.textContent = message;
+  const canBroaden = Boolean(state.lastQueryDescriptor)
+    && Number(el.precisionSlider.value) < CONFIG.maxThreshold;
+  el.btnBroaden.hidden = !canBroaden;
+  el.btnEmptyShowAll.hidden = state.allPhotos.length === 0;
   el.emptyState.hidden = false;
+  el.emptyState.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function configureDownloadLink(anchor, photo) {
@@ -500,6 +586,7 @@ function resetSearch() {
     state.thumbUrl = '';
   }
   el.queryPanel.hidden = true;
+  el.searchLoading.hidden = true;
   el.precisionSlider.value = String(CONFIG.defaultThreshold);
   updatePrecisionLabel(CONFIG.defaultThreshold);
   renderCurrentView();

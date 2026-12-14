@@ -118,10 +118,23 @@
           <button id="btn-show-all" type="button" class="btn btn-ghost" hidden>Ver todas as fotos</button>
         </div>
 
+        <div id="search-loading" class="search-loading" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <p id="search-loading-text">Procurando fotos com este rosto...</p>
+        </div>
+
         <div id="gallery-grid" class="gallery-grid"></div>
+
+        <div id="load-more-wrap" class="load-more-wrap" hidden>
+          <button id="btn-load-more" type="button" class="btn btn-secondary">Carregar mais fotos</button>
+        </div>
 
         <div id="empty-state" class="empty-state" hidden>
           <p id="empty-text">Nenhuma foto encontrada com essa precisão. Tente ajustar o controle para "Mais abrangente" ou enviar outra foto bem iluminada.</p>
+          <div class="empty-actions">
+            <button id="btn-broaden" type="button" class="btn btn-primary" hidden>Tentar busca mais abrangente</button>
+            <button id="btn-empty-show-all" type="button" class="btn btn-secondary">Ver todas as fotos</button>
+          </div>
         </div>
       </section>
     </main>
