@@ -1,0 +1,6 @@
+_raw_drive/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+# admin/

@@ -1,0 +1,420 @@
+import { CONFIG } from './config.js';
+import { loadModels, extractPrimaryFace, findMatchingPhotos } from './face-engine.js';
+
+const el = {
+  pinGate: document.getElementById('pin-gate'),
+  pinForm: document.getElementById('pin-form'),
+  pinInput: document.getElementById('pin-input'),
+  pinError: document.getElementById('pin-error'),
+  eventName: document.getElementById('event-name'),
+  eventSubtitle: document.getElementById('event-subtitle'),
+  indexStats: document.getElementById('index-stats'),
+  aiDot: document.getElementById('ai-dot'),
+  aiStatus: document.getElementById('ai-status'),
+  btnCamera: document.getElementById('btn-camera'),
+  btnGallery: document.getElementById('btn-gallery'),
+  inputCamera: document.getElementById('input-camera'),
+  inputGallery: document.getElementById('input-gallery'),
+  queryPanel: document.getElementById('query-panel'),
+  queryThumb: document.getElementById('query-thumb'),
+  queryMessage: document.getElementById('query-message'),
+  btnReset: document.getElementById('btn-reset'),
+  precisionSlider: document.getElementById('precision-slider'),
+  precisionValue: document.getElementById('precision-value'),
+  resultsTitle: document.getElementById('results-title'),
+  btnShowAll: document.getElementById('btn-show-all'),
+  galleryGrid: document.getElementById('gallery-grid'),
+  emptyState: document.getElementById('empty-state'),
+  emptyText: document.getElementById('empty-text'),
+  cameraModal: document.getElementById('camera-modal'),
+  cameraVideo: document.getElementById('camera-video'),
+  btnCameraClose: document.getElementById('btn-camera-close'),
+  btnSnap: document.getElementById('btn-snap'),
+  lightbox: document.getElementById('lightbox'),
+  lightboxImg: document.getElementById('lightbox-img'),
+  lightboxMeta: document.getElementById('lightbox-meta'),
+  lightboxDownload: document.getElementById('lightbox-download'),
+  lightboxClose: document.getElementById('lightbox-close'),
+  lightboxPrev: document.getElementById('lightbox-prev'),
+  lightboxNext: document.getElementById('lightbox-next'),
+  toast: document.getElementById('toast')
+};
+
+const state = {
+  allPhotos: [],
+  displayedItems: [],
+  lastQueryDescriptor: null,
+  showAllMode: false,
+  lightboxIndex: -1,
+  thumbUrl: '',
+  cameraStream: null,
+  toastTimer: null
+};
+
+init();
+
+function init() {
+  el.eventName.textContent = CONFIG.eventName;
+  document.title = CONFIG.eventName;
+  el.eventSubtitle.textContent = CONFIG.eventSubtitle;
+
+  el.precisionSlider.min = String(CONFIG.minThreshold);
+  el.precisionSlider.max = String(CONFIG.maxThreshold);
+  el.precisionSlider.value = String(CONFIG.defaultThreshold);
+  updatePrecisionLabel(CONFIG.defaultThreshold);
+
+  bindEvents();
+
+  if (CONFIG.pin && sessionStorage.getItem('album_pin_ok') !== CONFIG.pin) {
+    el.pinGate.hidden = false;
+    el.pinInput.focus();
+  } else {
+    startApp();
+  }
+}
+
+function bindEvents() {
+  el.pinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (el.pinInput.value.trim() === CONFIG.pin) {
+      sessionStorage.setItem('album_pin_ok', CONFIG.pin);
+      el.pinError.hidden = true;
+      el.pinGate.hidden = true;
+      startApp();
+    } else {
+      el.pinError.hidden = false;
+      el.pinInput.select();
+    }
+  });
+
+  el.btnGallery.addEventListener('click', () => el.inputGallery.click());
+  el.btnCamera.addEventListener('click', handleCameraTrigger);
+
+  el.inputGallery.addEventListener('change', (e) => onFilePicked(e.target));
+  el.inputCamera.addEventListener('change', (e) => onFilePicked(e.target));
+
+  el.precisionSlider.addEventListener('input', () => {
+    const val = Number(el.precisionSlider.value);
+    updatePrecisionLabel(val);
+    if (state.lastQueryDescriptor && !state.showAllMode) {
+      applyFilter();
+    }
+  });
+
+  el.btnReset.addEventListener('click', resetSearch);
+
+  el.btnShowAll.addEventListener('click', () => {
+    state.showAllMode = !state.showAllMode;
+    renderCurrentView();
+  });
+
+  el.btnCameraClose.addEventListener('click', closeCameraModal);
+  el.btnSnap.addEventListener('click', captureWebcamFrame);
+
+  el.lightboxClose.addEventListener('click', closeLightbox);
+  el.lightboxPrev.addEventListener('click', () => stepLightbox(-1));
+  el.lightboxNext.addEventListener('click', () => stepLightbox(1));
+  el.lightbox.addEventListener('click', (e) => {
+    if (e.target.dataset.close === 'true') closeLightbox();
+  });
+
+  el.lightboxDownload.addEventListener('click', () => {
+    showToast('Baixando foto em qualidade máxima...');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!el.lightbox.hidden) {
+      if (e.key === 'Escape') closeLightbox();
+      if (e.key === 'ArrowLeft') stepLightbox(-1);
+      if (e.key === 'ArrowRight') stepLightbox(1);
+    } else if (!el.cameraModal.hidden && e.key === 'Escape') {
+      closeCameraModal();
+    }
+  });
+
+  let touchStartX = 0;
+  el.lightbox.addEventListener('touchstart', (e) => {
+    touchStartX = e.changedTouches[0]?.clientX || 0;
+  }, { passive: true });
+  el.lightbox.addEventListener('touchend', (e) => {
+    const dx = (e.changedTouches[0]?.clientX || 0) - touchStartX;
+    if (Math.abs(dx) > 45) stepLightbox(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+
+async function startApp() {
+  try {
+    const res = await fetch(CONFIG.indexPath, { cache: 'no-cache' });
+    if (!res.ok) throw new Error('Falha ao carregar índice');
+    const data = await res.json();
+    state.allPhotos = Array.isArray(data.photos) ? data.photos : [];
+    const total = state.allPhotos.length;
+    el.indexStats.textContent = total > 0 ? `${total} fotos disponíveis` : 'Nenhuma foto indexada ainda';
+    el.btnShowAll.hidden = total === 0;
+    renderCurrentView();
+  } catch (err) {
+    el.indexStats.textContent = 'Erro ao carregar álbum';
+    showToast('Não foi possível carregar o índice de fotos.');
+  }
+
+  setAiStatus('loading', 'Carregando reconhecimento facial...');
+  loadModels((msg) => setAiStatus('loading', msg))
+    .then(() => setAiStatus('ready', 'Reconhecimento pronto para uso'))
+    .catch(() => setAiStatus('error', 'Falha ao carregar modelos de IA'));
+}
+
+function setAiStatus(type, text) {
+  el.aiDot.className = `status-dot ${type}`;
+  el.aiStatus.textContent = text;
+}
+
+async function handleCameraTrigger() {
+  const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+  if (isCoarsePointer || !navigator.mediaDevices?.getUserMedia) {
+    el.inputCamera.click();
+    return;
+  }
+
+  try {
+    state.cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 960 } },
+      audio: false
+    });
+    el.cameraVideo.srcObject = state.cameraStream;
+    el.cameraModal.hidden = false;
+  } catch {
+    el.inputCamera.click();
+  }
+}
+
+function closeCameraModal() {
+  el.cameraModal.hidden = true;
+  if (state.cameraStream) {
+    state.cameraStream.getTracks().forEach((t) => t.stop());
+    state.cameraStream = null;
+  }
+  el.cameraVideo.srcObject = null;
+}
+
+function captureWebcamFrame() {
+  const video = el.cameraVideo;
+  if (!video.videoWidth || !video.videoHeight) return;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.translate(canvas.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0);
+
+  closeCameraModal();
+  canvas.toBlob((blob) => {
+    if (blob) analyzeQueryPhoto(blob);
+  }, 'image/jpeg', 0.92);
+}
+
+function onFilePicked(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) analyzeQueryPhoto(file);
+}
+
+async function analyzeQueryPhoto(source) {
+  if (state.thumbUrl) URL.revokeObjectURL(state.thumbUrl);
+  state.thumbUrl = URL.createObjectURL(source);
+  el.queryThumb.src = state.thumbUrl;
+  el.queryPanel.hidden = false;
+  el.queryMessage.textContent = 'Analisando rosto na foto...';
+
+  try {
+    setAiStatus('loading', 'Analisando rosto...');
+    const result = await extractPrimaryFace(source, {
+      onProgress: (msg) => setAiStatus('loading', msg)
+    });
+    setAiStatus('ready', 'Reconhecimento pronto para uso');
+
+    if (!result) {
+      state.lastQueryDescriptor = null;
+      state.showAllMode = false;
+      el.queryMessage.textContent = 'Nenhum rosto detectado. Tente uma foto mais nítida e de frente.';
+      renderEmpty('Nenhum rosto foi identificado na foto enviada.');
+      return;
+    }
+
+    state.lastQueryDescriptor = result.face.descriptor;
+    state.showAllMode = false;
+    const multiNote = result.totalFaces > 1
+      ? ` (${result.totalFaces} rostos na foto — usando o principal)`
+      : '';
+    el.queryMessage.textContent = `Rosto identificado!${multiNote}`;
+    applyFilter();
+  } catch (err) {
+    setAiStatus('error', 'Erro ao analisar a foto');
+    el.queryMessage.textContent = 'Não foi possível processar essa imagem.';
+    showToast('Erro ao processar a foto enviada.');
+  }
+}
+
+function applyFilter() {
+  const threshold = Number(el.precisionSlider.value);
+  const matches = findMatchingPhotos(state.lastQueryDescriptor, state.allPhotos, threshold);
+  state.displayedItems = matches.map((m) => ({
+    photo: m.photo,
+    distance: m.distance
+  }));
+  renderGallery(true);
+}
+
+function renderCurrentView() {
+  if (state.showAllMode) {
+    state.displayedItems = state.allPhotos.map((photo) => ({ photo, distance: null }));
+    el.btnShowAll.textContent = state.lastQueryDescriptor ? 'Voltar aos resultados' : 'Ver todas as fotos';
+    renderGallery(false);
+    return;
+  }
+
+  el.btnShowAll.textContent = 'Ver todas as fotos';
+  if (state.lastQueryDescriptor) {
+    applyFilter();
+  } else {
+    state.displayedItems = state.allPhotos.map((photo) => ({ photo, distance: null }));
+    renderGallery(false);
+  }
+}
+
+function renderGallery(isSearchResult) {
+  const items = state.displayedItems;
+  if (isSearchResult) {
+    el.resultsTitle.textContent = `${items.length} ${items.length === 1 ? 'foto encontrada' : 'fotos encontradas'}`;
+  } else {
+    el.resultsTitle.textContent = `Todas as fotos (${items.length})`;
+  }
+
+  el.galleryGrid.innerHTML = '';
+  if (items.length === 0) {
+    const msg = isSearchResult
+      ? 'Nenhuma foto encontrada com essa precisão. Deslize para "Mais abrangente" ou tente outra foto.'
+      : 'Ainda não há fotos publicadas neste álbum.';
+    renderEmpty(msg);
+    return;
+  }
+
+  el.emptyState.hidden = true;
+  const frag = document.createDocumentFragment();
+
+  items.forEach((item, index) => {
+    const card = document.createElement('article');
+    card.className = 'photo-card';
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'photo-open';
+    openBtn.setAttribute('aria-label', `Abrir foto ${item.photo.name || index + 1}`);
+    openBtn.addEventListener('click', () => openLightbox(index));
+
+    const img = document.createElement('img');
+    img.src = item.photo.file;
+    img.alt = item.photo.name || `Foto ${index + 1}`;
+    img.loading = 'lazy';
+    openBtn.appendChild(img);
+    card.appendChild(openBtn);
+
+    if (item.distance !== null) {
+      const badge = document.createElement('span');
+      badge.className = 'match-badge';
+      badge.textContent = item.distance <= 0.44 ? 'Muito parecida' : 'Parecida';
+      card.appendChild(badge);
+    }
+
+    const dl = document.createElement('a');
+    dl.className = 'card-download';
+    configureDownloadLink(dl, item.photo);
+    dl.title = 'Baixar em qualidade máxima';
+    dl.setAttribute('aria-label', `Baixar ${item.photo.name || 'foto'} em qualidade máxima`);
+    dl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+    dl.addEventListener('click', () => showToast('Baixando foto em qualidade máxima...'));
+    card.appendChild(dl);
+
+    frag.appendChild(card);
+  });
+
+  el.galleryGrid.appendChild(frag);
+}
+
+function renderEmpty(message) {
+  el.galleryGrid.innerHTML = '';
+  el.emptyText.textContent = message;
+  el.emptyState.hidden = false;
+}
+
+function configureDownloadLink(anchor, photo) {
+  const url = photo.downloadUrl || photo.file;
+  const filename = photo.name || photo.file.split('/').pop() || 'foto.jpg';
+  anchor.href = url;
+  if (/^https?:/i.test(url)) {
+    anchor.target = '_blank';
+    anchor.rel = 'noopener';
+    anchor.removeAttribute('download');
+  } else {
+    anchor.removeAttribute('target');
+    anchor.removeAttribute('rel');
+    anchor.download = filename;
+  }
+}
+
+function openLightbox(index) {
+  state.lightboxIndex = index;
+  updateLightbox();
+  el.lightbox.hidden = false;
+  el.lightboxClose.focus();
+}
+
+function closeLightbox() {
+  el.lightbox.hidden = true;
+  state.lightboxIndex = -1;
+}
+
+function stepLightbox(delta) {
+  const total = state.displayedItems.length;
+  if (total === 0) return;
+  state.lightboxIndex = (state.lightboxIndex + delta + total) % total;
+  updateLightbox();
+}
+
+function updateLightbox() {
+  const item = state.displayedItems[state.lightboxIndex];
+  if (!item) return;
+  el.lightboxImg.src = item.photo.file;
+  const label = item.photo.name || `Foto ${state.lightboxIndex + 1}`;
+  el.lightboxMeta.textContent = `${label} (${state.lightboxIndex + 1} de ${state.displayedItems.length})`;
+  configureDownloadLink(el.lightboxDownload, item.photo);
+}
+
+function resetSearch() {
+  state.lastQueryDescriptor = null;
+  state.showAllMode = false;
+  if (state.thumbUrl) {
+    URL.revokeObjectURL(state.thumbUrl);
+    state.thumbUrl = '';
+  }
+  el.queryPanel.hidden = true;
+  el.precisionSlider.value = String(CONFIG.defaultThreshold);
+  updatePrecisionLabel(CONFIG.defaultThreshold);
+  renderCurrentView();
+}
+
+function updatePrecisionLabel(value) {
+  if (value <= 0.46) el.precisionValue.textContent = 'Mais exata';
+  else if (value <= 0.56) el.precisionValue.textContent = 'Equilibrada';
+  else el.precisionValue.textContent = 'Mais abrangente';
+}
+
+function showToast(message) {
+  clearTimeout(state.toastTimer);
+  el.toast.textContent = message;
+  el.toast.hidden = false;
+  state.toastTimer = setTimeout(() => {
+    el.toast.hidden = true;
+  }, 2600);
+}
