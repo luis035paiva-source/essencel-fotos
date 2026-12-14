@@ -2,6 +2,14 @@ import { CONFIG } from './config.js';
 import { loadModels, extractPrimaryFace, findMatchingPhotos } from './face-engine.js';
 
 const el = {
+  homeView: document.getElementById('home-view'),
+  siteTitle: document.getElementById('site-title'),
+  siteSubtitle: document.getElementById('site-subtitle'),
+  eventsGrid: document.getElementById('events-grid'),
+  homeEmpty: document.getElementById('home-empty'),
+  notFoundView: document.getElementById('not-found-view'),
+  eventView: document.getElementById('event-view'),
+  backToHome: document.getElementById('back-to-home'),
   pinGate: document.getElementById('pin-gate'),
   pinForm: document.getElementById('pin-form'),
   pinInput: document.getElementById('pin-input'),
@@ -41,6 +49,7 @@ const el = {
 };
 
 const state = {
+  activeEvent: null,
   allPhotos: [],
   displayedItems: [],
   lastQueryDescriptor: null,
@@ -53,10 +62,9 @@ const state = {
 
 init();
 
-function init() {
-  el.eventName.textContent = CONFIG.eventName;
-  document.title = CONFIG.eventName;
-  el.eventSubtitle.textContent = CONFIG.eventSubtitle;
+async function init() {
+  el.siteTitle.textContent = CONFIG.siteTitle;
+  el.siteSubtitle.textContent = CONFIG.siteSubtitle;
 
   el.precisionSlider.min = String(CONFIG.minThreshold);
   el.precisionSlider.max = String(CONFIG.maxThreshold);
@@ -65,22 +73,114 @@ function init() {
 
   bindEvents();
 
-  if (CONFIG.pin && sessionStorage.getItem('album_pin_ok') !== CONFIG.pin) {
+  let events = [];
+  try {
+    const res = await fetch(CONFIG.eventsCatalogPath, { cache: 'no-cache' });
+    if (res.ok) {
+      const catalog = await res.json();
+      events = Array.isArray(catalog.events) ? catalog.events : [];
+    }
+  } catch {
+    events = [];
+  }
+
+  const slug = new URLSearchParams(window.location.search).get('evento')?.trim();
+  const hasListed = events.some((ev) => ev.listed !== false);
+
+  if (!slug) {
+    renderHome(events);
+    return;
+  }
+
+  const found = events.find((ev) => ev.slug === slug);
+  if (!found) {
+    el.notFoundView.hidden = false;
+    document.title = 'Evento não encontrado';
+    return;
+  }
+
+  state.activeEvent = found;
+  el.backToHome.hidden = !hasListed;
+  el.eventName.textContent = found.title || CONFIG.eventName;
+  el.eventSubtitle.textContent = found.subtitle || CONFIG.eventSubtitle;
+  document.title = found.title || CONFIG.eventName;
+
+  const pinKey = `album_pin_${found.slug}`;
+  if (found.pin && sessionStorage.getItem(pinKey) !== found.pin) {
     el.pinGate.hidden = false;
     el.pinInput.focus();
   } else {
-    startApp();
+    openEventView(found);
   }
+}
+
+function renderHome(events) {
+  document.title = CONFIG.siteTitle;
+  el.homeView.hidden = false;
+  const listed = events.filter((ev) => ev.listed !== false);
+
+  if (listed.length === 0) {
+    el.homeEmpty.hidden = false;
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const ev of listed) {
+    const card = document.createElement('article');
+    card.className = 'event-card';
+
+    if (ev.cover) {
+      const img = document.createElement('img');
+      img.className = 'event-card-cover';
+      img.src = ev.cover;
+      img.alt = ev.title;
+      img.loading = 'lazy';
+      card.appendChild(img);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'event-card-body';
+
+    const title = document.createElement('h2');
+    title.textContent = ev.title;
+    body.appendChild(title);
+
+    const metaParts = [];
+    if (ev.date) metaParts.push(formatDate(ev.date));
+    if (ev.photoCount) metaParts.push(`${ev.photoCount} fotos`);
+    const meta = document.createElement('p');
+    meta.className = 'event-card-meta';
+    meta.textContent = metaParts.join(' · ');
+    body.appendChild(meta);
+
+    const link = document.createElement('a');
+    link.className = 'btn btn-primary';
+    link.href = `?evento=${encodeURIComponent(ev.slug)}`;
+    link.textContent = 'Abrir álbum';
+    body.appendChild(link);
+
+    card.appendChild(body);
+    frag.appendChild(card);
+  }
+
+  el.eventsGrid.appendChild(frag);
+}
+
+function formatDate(isoDate) {
+  const parts = String(isoDate).split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 function bindEvents() {
   el.pinForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (el.pinInput.value.trim() === CONFIG.pin) {
-      sessionStorage.setItem('album_pin_ok', CONFIG.pin);
+    const expected = state.activeEvent?.pin || CONFIG.pin;
+    if (el.pinInput.value.trim() === expected) {
+      sessionStorage.setItem(`album_pin_${state.activeEvent.slug}`, expected);
       el.pinError.hidden = true;
       el.pinGate.hidden = true;
-      startApp();
+      openEventView(state.activeEvent);
     } else {
       el.pinError.hidden = false;
       el.pinInput.select();
@@ -142,9 +242,10 @@ function bindEvents() {
   }, { passive: true });
 }
 
-async function startApp() {
+async function openEventView(eventObj) {
+  el.eventView.hidden = false;
   try {
-    const res = await fetch(CONFIG.indexPath, { cache: 'no-cache' });
+    const res = await fetch(eventObj.indexPath, { cache: 'no-cache' });
     if (!res.ok) throw new Error('Falha ao carregar índice');
     const data = await res.json();
     state.allPhotos = Array.isArray(data.photos) ? data.photos : [];
@@ -152,7 +253,7 @@ async function startApp() {
     el.indexStats.textContent = total > 0 ? `${total} fotos disponíveis` : 'Nenhuma foto indexada ainda';
     el.btnShowAll.hidden = total === 0;
     renderCurrentView();
-  } catch (err) {
+  } catch {
     el.indexStats.textContent = 'Erro ao carregar álbum';
     showToast('Não foi possível carregar o índice de fotos.');
   }
@@ -249,7 +350,7 @@ async function analyzeQueryPhoto(source) {
       : '';
     el.queryMessage.textContent = `Rosto identificado!${multiNote}`;
     applyFilter();
-  } catch (err) {
+  } catch {
     setAiStatus('error', 'Erro ao analisar a foto');
     el.queryMessage.textContent = 'Não foi possível processar essa imagem.';
     showToast('Erro ao processar a foto enviada.');

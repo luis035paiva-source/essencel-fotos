@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "slug": "formatura-samira-5-ano",
+      "title": "Formatura 5º Ano — Samira (Sta. Luzia)",
+      "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos do evento",
+      "date": "2026-12-11",
+      "pin": "",
+      "listed": true,
+      "cover": "events/formatura-samira-5-ano/photos/IMG_1030.webp",
+      "photoCount": 170,
+      "indexPath": "events/formatura-samira-5-ano/faces-index.json"
+    }
+  ]
+}

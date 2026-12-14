@@ -1,4 +1,11 @@
 export const CONFIG = {
+  siteTitle: 'Álbuns de Eventos — Busca Facial',
+  siteSubtitle: 'Escolha um evento ou acesse pelo link exclusivo para encontrar suas fotos',
+  eventsCatalogPath: 'events/events.json',
+  githubOwner: 'luis035paiva-source',
+  githubRepo: 'formatura-samira-fotos',
+  githubBranch: 'main',
+  siteBaseUrl: 'https://luis035paiva-source.github.io/formatura-samira-fotos/',
   eventName: 'Formatura 5º Ano — Samira (Sta. Luzia)',
   eventSubtitle: 'Envie ou tire uma foto do rosto para encontrar todas as fotos do evento',
   pin: '',

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Painel Admin — Álbuns &amp; Busca Facial</title>
+  <link rel="stylesheet" href="admin.css">
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script type="module" src="admin.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top-bar">
+      <div>
+        <span class="badge">Painel Administrativo</span>
+        <h1>Gerenciador de Eventos &amp; Fotos</h1>
+        <p class="sub">Crie novos eventos, gere previews leves em WebP (sem marca d'água) com vínculo em qualidade máxima no Drive e publique direto no GitHub.</p>
+      </div>
+      <a href="../" class="btn btn-secondary">Ver site público</a>
+    </header>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>1. Eventos Cadastrados</h2>
+        <button id="btn-save-catalog-gh" type="button" class="btn btn-primary btn-sm" hidden>Salvar alterações do catálogo no GitHub</button>
+      </div>
+      <div id="catalog-list" class="catalog-list"></div>
+      <p id="catalog-empty" class="hint" hidden>Nenhum evento no catálogo ainda.</p>
+    </section>
+
+    <section class="card">
+      <h2>2. Novo Evento &amp; Upload de Fotos</h2>
+      <div class="grid">
+        <label class="field">
+          Nome do evento
+          <input id="ev-title" type="text" placeholder="Ex.: Formatura 9º Ano — Sta. Luzia">
+        </label>
+        <label class="field">
+          Slug na URL (?evento=...)
+          <input id="ev-slug" type="text" placeholder="formatura-9-ano-sta-luzia">
+        </label>
+        <label class="field">
+          Data do evento
+          <input id="ev-date" type="date">
+        </label>
+        <label class="field">
+          Senha / PIN (opcional)
+          <input id="ev-pin" type="text" placeholder="Deixe vazio para acesso livre">
+        </label>
+      </div>
+
+      <div class="grid" style="margin-top: 12px;">
+        <label class="field">
+          Subtítulo exibido às mães
+          <input id="ev-subtitle" type="text">
+        </label>
+        <label class="field checkbox-field">
+          <input id="ev-listed" type="checkbox" checked>
+          <span>Exibir card na página inicial (desmarque para acesso apenas por link direto)</span>
+        </label>
+      </div>
+
+      <div class="grid" style="margin-top: 12px;">
+        <label class="field">
+          Largura máx. preview WebP (px)
+          <input id="cfg-max-width" type="number" min="600" max="2400" step="50">
+        </label>
+        <label class="field">
+          Qualidade WebP (0.50 a 0.95)
+          <input id="cfg-quality" type="number" min="0.5" max="0.95" step="0.01">
+        </label>
+        <label class="field">
+          Confiança mínima detecção
+          <input id="cfg-confidence" type="number" min="0.2" max="0.9" step="0.05">
+        </label>
+      </div>
+
+      <hr class="sep">
+
+      <h3>Fotos do Evento (Origem Local)</h3>
+      <div class="row-actions">
+        <button id="btn-pick-folder" type="button" class="btn btn-secondary">Selecionar pasta de fotos</button>
+        <button id="btn-pick-files" type="button" class="btn btn-secondary">Selecionar arquivos avulsos</button>
+      </div>
+      <input id="input-folder" type="file" accept="image/*" multiple webkitdirectory hidden>
+      <input id="input-files" type="file" accept="image/*" multiple hidden>
+      <p id="files-summary" class="hint">Nenhuma foto selecionada.</p>
+
+      <hr class="sep">
+
+      <h3>Download em Qualidade Máxima (Google Drive)</h3>
+      <p class="hint">Os previews WebP ficam leves no GitHub Pages, e o botão de download baixa o arquivo original intacto do Drive (lembre de deixar a pasta do Drive como "Qualquer pessoa com o link → Leitor").</p>
+
+      <div class="grid" style="margin-top: 10px;">
+        <label class="field">
+          Link ou ID da pasta do Google Drive
+          <input id="drive-folder-url" type="text" placeholder="https://drive.google.com/drive/folders/...">
+        </label>
+        <label class="field">
+          Google Drive API Key (salva no navegador)
+          <input id="drive-api-key" type="password" placeholder="AIza... (necessária p/ buscar via navegador)">
+        </label>
+      </div>
+      <div class="row-actions">
+        <button id="btn-fetch-drive" type="button" class="btn btn-secondary">Buscar IDs da pasta no Drive</button>
+        <label class="btn btn-secondary file-btn">
+          Ou carregar drive-map.json
+          <input id="input-drive-map" type="file" accept=".json,application/json" hidden>
+        </label>
+      </div>
+      <p id="drive-map-status" class="hint">Nenhum mapa do Drive carregado ainda.</p>
+
+      <div class="row-actions" style="margin-top: 16px;">
+        <button id="btn-process" type="button" class="btn btn-primary" disabled>Processar Fotos (WebP + IA Facial)</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Processamento e Publicação</h2>
+      <div class="stats">
+        <span><strong>Status:</strong> <span id="stat-status">Aguardando</span></span>
+        <span><strong>Progresso:</strong> <span id="stat-progress">0/0</span></span>
+        <span><strong>Rostos:</strong> <span id="stat-faces">0</span></span>
+        <span><strong>Previews WebP:</strong> <span id="stat-size">0 MB</span></span>
+      </div>
+      <progress id="progress-bar" value="0" max="100"></progress>
+
+      <div class="publish-box">
+        <h3>Publicar direto no GitHub (sem terminal)</h3>
+        <div class="grid">
+          <label class="field">
+            Usuário / Organização
+            <input id="gh-owner" type="text">
+          </label>
+          <label class="field">
+            Repositório
+            <input id="gh-repo" type="text">
+          </label>
+          <label class="field">
+            Branch
+            <input id="gh-branch" type="text">
+          </label>
+          <label class="field">
+            GitHub Token (PAT com escopo repo)
+            <input id="gh-token" type="password" placeholder="ghp_... ou github_pat_...">
+          </label>
+        </div>
+        <div class="row-actions">
+          <button id="btn-publish-gh" type="button" class="btn btn-success" disabled>Publicar Evento no GitHub Pages</button>
+          <button id="btn-clear-token" type="button" class="btn btn-secondary btn-sm">Limpar token salvo</button>
+        </div>
+      </div>
+
+      <div class="row-actions" style="margin-top: 12px;">
+        <button id="btn-save-dir" type="button" class="btn btn-secondary" disabled>Salvar direto na pasta local</button>
+        <button id="btn-download-zip" type="button" class="btn btn-secondary" disabled>Baixar ZIP pronto</button>
+      </div>
+
+      <div id="published-link-box" class="published-box" hidden>
+        <strong>Evento pronto! Link para enviar às mães:</strong>
+        <div class="published-row">
+          <a id="published-link" href="#" target="_blank" rel="noopener"></a>
+          <button id="btn-copy-published" type="button" class="btn btn-primary btn-sm">Copiar link</button>
+        </div>
+      </div>
+
+      <div id="log" class="log" aria-live="polite" style="margin-top: 14px;"></div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

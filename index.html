@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>Formatura 5º Ano — Samira (Sta. Luzia)</title>
+  <title>Álbuns de Eventos — Busca Facial</title>
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/app.js"></script>
 </head>
@@ -21,11 +21,34 @@
     </div>
   </div>
 
-  <div id="app-shell" class="container">
+  <div id="home-view" class="container" hidden>
     <header class="site-header">
+      <span class="event-badge">Busca Facial</span>
+      <h1 id="site-title">Álbuns de Eventos — Busca Facial</h1>
+      <p id="site-subtitle" class="subtitle">Escolha um evento ou acesse pelo link exclusivo para encontrar suas fotos</p>
+    </header>
+    <main>
+      <div id="events-grid" class="events-grid"></div>
+      <div id="home-empty" class="empty-state" hidden>
+        <p>Nenhum evento público listado no momento. Acesse pelo link exclusivo enviado pela organização.</p>
+      </div>
+    </main>
+  </div>
+
+  <div id="not-found-view" class="container" hidden>
+    <div class="search-card not-found-card">
+      <h1>Evento não encontrado</h1>
+      <p class="subtitle">Verifique se o link está completo ou volte para a lista de eventos.</p>
+      <a href="./" class="btn btn-primary">Ver eventos disponíveis</a>
+    </div>
+  </div>
+
+  <div id="event-view" class="container" hidden>
+    <header class="site-header">
+      <a id="back-to-home" href="./" class="back-link" hidden>&larr; Todos os eventos</a>
       <span class="event-badge">Álbum do Evento</span>
-      <h1 id="event-name">Formatura 5º Ano — Samira (Sta. Luzia)</h1>
-      <p id="event-subtitle" class="subtitle">Envie ou tire uma foto do rosto para encontrar todas as fotos do evento</p>
+      <h1 id="event-name">Carregando evento...</h1>
+      <p id="event-subtitle" class="subtitle"></p>
       <p id="index-stats" class="stats-pill">Carregando álbum...</p>
     </header>
 
