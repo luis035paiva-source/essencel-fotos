@@ -63,7 +63,9 @@ const state = {
   visibleCount: PAGE_SIZE,
   lastQueryDescriptor: null,
   showAllMode: false,
+  isAnalyzing: false,
   lightboxIndex: -1,
+  lastFocused: null,
   thumbUrl: '',
   cameraStream: null,
   toastTimer: null
@@ -116,6 +118,7 @@ async function init() {
 
   const pinKey = `album_pin_${found.slug}`;
   if (found.pin && sessionStorage.getItem(pinKey) !== found.pin) {
+    el.pinInput.inputMode = /^\d+$/.test(found.pin) ? 'numeric' : 'text';
     el.pinGate.hidden = false;
     el.pinInput.focus();
   } else {
@@ -206,7 +209,9 @@ function bindEvents() {
   el.precisionSlider.addEventListener('input', () => {
     const val = Number(el.precisionSlider.value);
     updatePrecisionLabel(val);
-    if (state.lastQueryDescriptor && !state.showAllMode) {
+    if (state.lastQueryDescriptor) {
+      state.showAllMode = false;
+      el.btnShowAll.textContent = 'Ver todas as fotos';
       applyFilter();
     }
   });
@@ -235,6 +240,9 @@ function bindEvents() {
 
   el.btnCameraClose.addEventListener('click', closeCameraModal);
   el.btnSnap.addEventListener('click', captureWebcamFrame);
+  el.cameraModal.addEventListener('click', (e) => {
+    if (e.target === el.cameraModal) closeCameraModal();
+  });
 
   el.lightboxClose.addEventListener('click', closeLightbox);
   el.lightboxPrev.addEventListener('click', () => stepLightbox(-1));
@@ -258,12 +266,20 @@ function bindEvents() {
   });
 
   let touchStartX = 0;
+  let touchStartY = 0;
+  let multiTouch = false;
   el.lightbox.addEventListener('touchstart', (e) => {
+    multiTouch = e.touches.length > 1;
     touchStartX = e.changedTouches[0]?.clientX || 0;
+    touchStartY = e.changedTouches[0]?.clientY || 0;
   }, { passive: true });
   el.lightbox.addEventListener('touchend', (e) => {
+    if (multiTouch || e.touches.length > 0) return;
     const dx = (e.changedTouches[0]?.clientX || 0) - touchStartX;
-    if (Math.abs(dx) > 45) stepLightbox(dx < 0 ? 1 : -1);
+    const dy = (e.changedTouches[0]?.clientY || 0) - touchStartY;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      stepLightbox(dx < 0 ? 1 : -1);
+    }
   }, { passive: true });
 }
 
@@ -282,7 +298,7 @@ async function openEventView(eventObj) {
     state.allPhotos = Array.isArray(data.photos) ? data.photos : [];
     const total = state.allPhotos.length;
     el.indexStats.textContent = total > 0 ? `${total} fotos disponíveis` : 'Nenhuma foto indexada ainda';
-    el.btnShowAll.hidden = total === 0;
+    el.btnShowAll.hidden = true;
     renderCurrentView();
   } catch {
     el.indexStats.textContent = 'Erro ao carregar álbum';
@@ -309,6 +325,7 @@ async function handleCameraTrigger() {
     });
     el.cameraVideo.srcObject = state.cameraStream;
     el.cameraModal.hidden = false;
+    document.body.classList.add('modal-open');
   } catch {
     el.inputCamera.click();
   }
@@ -316,6 +333,7 @@ async function handleCameraTrigger() {
 
 function closeCameraModal() {
   el.cameraModal.hidden = true;
+  document.body.classList.remove('modal-open');
   if (state.cameraStream) {
     state.cameraStream.getTracks().forEach((t) => t.stop());
     state.cameraStream = null;
@@ -337,6 +355,8 @@ function captureWebcamFrame() {
 
   closeCameraModal();
   canvas.toBlob((blob) => {
+    canvas.width = 0;
+    canvas.height = 0;
     if (blob) analyzeQueryPhoto(blob);
   }, 'image/jpeg', 0.92);
 }
@@ -352,6 +372,11 @@ function nextFrame() {
 }
 
 async function analyzeQueryPhoto(source) {
+  if (state.isAnalyzing) return;
+  state.isAnalyzing = true;
+  el.btnCamera.disabled = true;
+  el.btnGallery.disabled = true;
+
   if (state.thumbUrl) URL.revokeObjectURL(state.thumbUrl);
   state.thumbUrl = URL.createObjectURL(source);
   el.queryThumb.src = state.thumbUrl;
@@ -361,6 +386,7 @@ async function analyzeQueryPhoto(source) {
   el.galleryGrid.innerHTML = '';
   el.loadMoreWrap.hidden = true;
   el.emptyState.hidden = true;
+  el.btnShowAll.hidden = true;
   el.resultsTitle.textContent = 'Buscando fotos...';
   el.searchLoadingText.textContent = 'Analisando rosto e comparando com o álbum...';
   el.searchLoading.hidden = false;
@@ -392,6 +418,7 @@ async function analyzeQueryPhoto(source) {
 
     state.lastQueryDescriptor = result.face.descriptor;
     state.showAllMode = false;
+    el.btnShowAll.hidden = state.allPhotos.length === 0;
     const multiNote = result.totalFaces > 1
       ? ` (${result.totalFaces} rostos na foto — usando o principal)`
       : '';
@@ -404,6 +431,9 @@ async function analyzeQueryPhoto(source) {
     renderEmpty('Não foi possível processar a imagem enviada neste aparelho. Tente outra foto.');
     showToast('Erro ao processar a foto enviada.');
   } finally {
+    state.isAnalyzing = false;
+    el.btnCamera.disabled = false;
+    el.btnGallery.disabled = false;
     el.searchLoading.hidden = true;
   }
 }
@@ -420,6 +450,7 @@ function applyFilter() {
 }
 
 function renderCurrentView() {
+  el.btnShowAll.hidden = !state.lastQueryDescriptor || state.allPhotos.length === 0;
   if (state.showAllMode) {
     state.displayedItems = state.allPhotos.map((photo) => ({ photo, distance: null }));
     state.visibleCount = PAGE_SIZE;
@@ -551,15 +582,26 @@ function configureDownloadLink(anchor, photo) {
 }
 
 function openLightbox(index) {
+  state.lastFocused = document.activeElement;
   state.lightboxIndex = index;
+  const single = state.displayedItems.length <= 1;
+  el.lightboxPrev.hidden = single;
+  el.lightboxNext.hidden = single;
   updateLightbox();
   el.lightbox.hidden = false;
-  el.lightboxClose.focus();
+  document.body.classList.add('modal-open');
+  el.lightboxClose.focus({ preventScroll: true });
 }
 
 function closeLightbox() {
   el.lightbox.hidden = true;
+  document.body.classList.remove('modal-open');
+  el.lightboxImg.removeAttribute('src');
   state.lightboxIndex = -1;
+  if (state.lastFocused && typeof state.lastFocused.focus === 'function') {
+    state.lastFocused.focus({ preventScroll: true });
+  }
+  state.lastFocused = null;
 }
 
 function stepLightbox(delta) {

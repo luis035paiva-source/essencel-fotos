@@ -89,14 +89,25 @@ function bindEvents() {
 
   el.evSlug.addEventListener('input', () => {
     state.slugManual = el.evSlug.value.trim().length > 0;
+    el.evSlug.value = el.evSlug.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '');
+    updateProcessButton();
+  });
+
+  el.evSlug.addEventListener('blur', () => {
     el.evSlug.value = slugify(el.evSlug.value);
     updateProcessButton();
   });
 
   el.btnPickFolder.addEventListener('click', () => el.inputFolder.click());
   el.btnPickFiles.addEventListener('click', () => el.inputFiles.click());
-  el.inputFolder.addEventListener('change', (e) => onFilesPicked(e.target.files));
-  el.inputFiles.addEventListener('change', (e) => onFilesPicked(e.target.files));
+  el.inputFolder.addEventListener('change', (e) => {
+    onFilesPicked(e.target.files);
+    e.target.value = '';
+  });
+  el.inputFiles.addEventListener('change', (e) => {
+    onFilesPicked(e.target.files);
+    e.target.value = '';
+  });
 
   el.driveApiKey.addEventListener('change', () => {
     localStorage.setItem('admin_drive_api_key', el.driveApiKey.value.trim());
@@ -274,7 +285,7 @@ async function fetchDriveFolderIds() {
 
   try {
     do {
-      const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+      const q = `'${folderId}' in parents and trashed = false`;
       const params = new URLSearchParams({
         q,
         fields: 'nextPageToken,files(id,name,mimeType)',
@@ -515,6 +526,7 @@ async function pushCommitToGitHub(files, message) {
 
   if (!owner || !repo || !token) {
     showToast('Preencha usuário, repositório e GitHub Token (PAT).');
+    if (!token) el.ghToken.focus();
     return false;
   }
   localStorage.setItem('admin_gh_pat', token);
@@ -712,6 +724,8 @@ function createWebpPreview(img, maxWidth, quality) {
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
+      canvas.width = 0;
+      canvas.height = 0;
       if (blob) resolve(blob);
       else reject(new Error('Falha ao gerar WebP'));
     }, 'image/webp', quality);

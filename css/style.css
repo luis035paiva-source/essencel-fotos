@@ -39,6 +39,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+body.modal-open {
+  overflow: hidden;
+}
+
 .container {
   max-width: 1060px;
   margin: 0 auto;
@@ -700,8 +704,8 @@ body {
 }
 
 .lightbox-close {
-  top: 14px;
-  right: 14px;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
   font-size: 1.7rem;
 }
 
@@ -721,7 +725,7 @@ body {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  bottom: max(20px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 80;
   background: var(--ink);
