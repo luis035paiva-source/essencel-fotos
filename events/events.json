@@ -2,6 +2,20 @@
   "version": 1,
   "events": [
     {
+      "slug": "formaturinha-11-12",
+      "title": "Formatura Prézinho — Sexta (11/12)",
+      "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos do evento",
+      "date": "2026-12-11",
+      "pin": "",
+      "listed": true,
+      "cover": "events/formaturinha-11-12/photos/IMG_1693.webp",
+      "photoCount": 699,
+      "indexPath": "events/formaturinha-11-12/faces-index.json",
+      "videosPath": "events/formaturinha-11-12/videos.json",
+      "editedVideoCount": 1,
+      "rawVideoCount": 0
+    },
+    {
       "slug": "formatura-samira-5-ano",
       "title": "Formatura 5º Ano — Samira (Sta. Luzia)",
       "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos do evento",
