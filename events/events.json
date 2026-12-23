@@ -4,15 +4,15 @@
     {
       "slug": "formatura-abc-festa-12-12",
       "title": "Formatura ABC — Festa (12/12)",
-      "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos da festa",
+      "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos e os vídeos da festa",
       "date": "2026-12-12",
       "pin": "",
       "listed": true,
       "cover": "events/formatura-abc-festa-12-12/photos/IMG_2226.webp",
       "photoCount": 268,
       "indexPath": "events/formatura-abc-festa-12-12/faces-index.json",
-      "videosPath": "",
-      "editedVideoCount": 0,
+      "videosPath": "events/formatura-abc-festa-12-12/videos.json",
+      "editedVideoCount": 2,
       "rawVideoCount": 0
     },
     {
