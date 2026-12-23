@@ -2,17 +2,31 @@
   "version": 1,
   "events": [
     {
+      "slug": "festa-formaturinha-12-12",
+      "title": "Festa Formaturinha — Sábado (12/12)",
+      "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos e o vídeo da festa",
+      "date": "2026-12-12",
+      "pin": "",
+      "listed": true,
+      "cover": "events/festa-formaturinha-12-12/photos/IMG_2226.webp",
+      "photoCount": 282,
+      "indexPath": "events/festa-formaturinha-12-12/faces-index.json",
+      "videosPath": "events/festa-formaturinha-12-12/videos.json",
+      "editedVideoCount": 1,
+      "rawVideoCount": 0
+    },
+    {
       "slug": "formaturinha-11-12",
       "title": "Formatura Prézinho — Sexta (11/12)",
-      "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos do evento",
+      "subtitle": "Envie ou tire uma foto do rosto para encontrar todas as fotos da cerimônia",
       "date": "2026-12-11",
       "pin": "",
       "listed": true,
       "cover": "events/formaturinha-11-12/photos/IMG_1693.webp",
-      "photoCount": 699,
+      "photoCount": 417,
       "indexPath": "events/formaturinha-11-12/faces-index.json",
-      "videosPath": "events/formaturinha-11-12/videos.json",
-      "editedVideoCount": 1,
+      "videosPath": "",
+      "editedVideoCount": 0,
       "rawVideoCount": 0
     },
     {
